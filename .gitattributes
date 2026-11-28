@@ -1,0 +1,2 @@
+# Scripts shell precisam de LF, senão o bash quebra com  no Windows
+*.sh text eol=lf

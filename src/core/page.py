@@ -37,8 +37,9 @@ class Page:
         self.last_access = idx
         self.counter = 1       # conta a carga como primeiro acesso
         self.next_use = None   # será recalculado pelo Ótimo, se for o caso
-        # M NÃO é resetado na carga: se a página foi modificada antes
-        # de sair, ao voltar ela continua "suja". (Decisão documentada.)
+        # M não é tocado aqui: base.on_access() sempre chama este método
+        # numa Page recém-criada (M=0) e seta M=1 logo depois se o acesso
+        # for W. Uma página recarregada volta limpa (DOCUMENTO_DECISOES 6.5).
 
     def touch(self, idx: int, access_type: str) -> None:
         """Registra um acesso (hit) à página."""
