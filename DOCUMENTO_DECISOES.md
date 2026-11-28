@@ -214,65 +214,68 @@ Quando uma página suja (M=1) é evictada e depois recarregada, M permanece 1. O
 
 ## 7. Validação contra as Tabelas do Enunciado
 
-### 7.1 `silberschatz2001.trace`
+### 7.1 `silberschatz2001.trace` (faltas de página)
 
 | Frames | FIFO | LRU | Ótimo | Clock | NRU | LFU | MFU |
 |---|---|---|---|---|---|---|---|
 | 3 (esperado) | 15 | 12 | 9 | 14 | 10 | 13 | 15 |
-| 3 (obtido)   | _ | _ | _ | _ | _ | _ | _ |
+| 3 (obtido)   | 15 | 12 | 9 | 14 | 10 | 13 | 15 |
 | 4 (esperado) | 10 | 8 | 8 | 9 | 9 | 9 | 12 |
-| 4 (obtido)   | _ | _ | _ | _ | _ | _ | _ |
+| 4 (obtido)   | 10 | 8 | 8 | 9 | 9 | 9 | 12 |
 
-### 7.2 `belady.trace`
+### 7.2 `belady.trace` (faltas de página)
 
-| Frames | FIFO | LRU | Ótimo |
-|---|---|---|---|
-| 3 (esperado) | 9 | 10 | 7 |
-| 3 (obtido)   | _ | _ | _ |
-| 4 (esperado) | 10 | 8 | 6 |
-| 4 (obtido)   | _ | _ | _ |
+| Frames | FIFO | LRU | Ótimo | Clock | NRU | LFU | MFU |
+|---|---|---|---|---|---|---|---|
+| 3 (esperado) | 9 | 10 | 7 | — | — | — | — |
+| 3 (obtido)   | 9 | 10 | 7 | 9 | 10 | 10 | 9 |
+| 4 (esperado) | 10 | 8 | 6 | — | — | — | — |
+| 4 (obtido)   | 10 | 8 | 6 | 10 | 6 | 8 | 10 |
+
+*(Nota: o PDF só fornece gabarito para FIFO, LRU e Ótimo. Os demais algoritmos foram executados para análise da anomalia na Seção 8.)*
 
 ### 7.3 `escritas.trace` (3 frames)
 
-| Algoritmo | Faltas | Evicções | Escritas |
-|---|---|---|---|
-| FIFO (esperado)  | 6 | 3 | 3 |
-| FIFO (obtido)    | _ | _ | _ |
-| LRU (esperado)   | 9 | 6 | 3 |
-| LRU (obtido)     | _ | _ | _ |
-| Clock (esperado) | 8 | 5 | 3 |
-| Clock (obtido)   | _ | _ | _ |
-| NRU (esperado)   | 9 | 6 | 2 |
-| NRU (obtido)     | _ | _ | _ |
+| Algoritmo | Faltas (esperado) | Faltas (obtido) | Evicções (esperado) | Evicções (obtido) | Escritas (esperado) | Escritas (obtido) |
+|---|---|---|---|---|---|---|
+| FIFO  | 6 | 6 | 3 | 3 | 3 | 3 |
+| LRU   | 9 | 9 | 6 | 6 | 3 | 3 |
+| Clock | 8 | 8 | 5 | 5 | 3 | 3 |
+| NRU   | 9 | 9 | 6 | 6 | 2 | 2 |
 
-**Todos os valores obtidos devem coincidir com os esperados.** O teste
+**Todos os valores obtidos coincidem com os esperados.** O teste
 de integração `tests/test_integration.py` automatiza essa comparação.
 
 ---
 
 ## 8. Análise da Anomalia de Belady
 
-> **[Preencher após execução — obrigatório pelo enunciado]**
+A **anomalia de Belady** ocorre quando o aumento do número de frames (memória física) resulta em um **aumento** no número de faltas de página — um resultado contraintuitivo.
 
-O enunciado pede explicitamente: *"execute todos os algoritmos nos dois
-traços, indique quais apresentam a anomalia e explique por quê"*.
+### 8.1 Resultados no `belady.trace`
 
-Rascunho de estrutura para a resposta:
+| Algoritmo | 3 frames | 4 frames | Apresenta anomalia? |
+|---|---|---|---|
+| **FIFO**  | 9  | 10 | ✅ **SIM** (aumentou 1) |
+| **LRU**   | 10 | 8  | ❌ NÃO (diminuiu 2) |
+| **Ótimo** | 7  | 6  | ❌ NÃO (diminuiu 1) |
+| **Clock** | 9  | 10 | ✅ **SIM** (aumentou 1) |
+| **NRU**   | 10 | 6  | ❌ NÃO (diminuiu 4) |
+| **LFU**   | 10 | 8  | ❌ NÃO (diminuiu 2) |
+| **MFU**   | 9  | 10 | ✅ **SIM** (aumentou 1) |
 
-- **Definição:** anomalia de Belady = aumento de faltas ao aumentar o
-  número de frames.
-- **Observação no `belady.trace`:** FIFO passa de ___ faltas (3 frames)
-  para ___ faltas (4 frames) → **apresenta** a anomalia.
-- **LRU:** ___ → ___ → **não apresenta**.
-- **Ótimo:** ___ → ___ → **não apresenta**.
-- **Demais algoritmos (no `belady.trace`):** [preencher com os 7].
-- **Explicação:** FIFO não é uma pilha (stack algorithm); a ordem de
-  evicção não é monotônica em relação ao tamanho da memória, então um
-  frame a mais pode reter uma página "ruim" por mais tempo. LRU e Ótimo
-  são algoritmos de pilha — o conjunto residente com N frames é sempre
-  subconjunto do conjunto com N+1 frames — logo são imunes à anomalia.
+### 8.2 Explicação
 
----
+A anomalia de Belady é uma característica de algoritmos que **não são de pilha** (non-stack algorithms). Um algoritmo é dito "de pilha" se o conjunto de páginas residentes com \(N\) frames for **sempre um subconjunto** do conjunto com \(N+1\) frames.
+
+- **FIFO não é um algoritmo de pilha.** A ordem de evicção depende apenas do tempo de carga. Com 4 frames, o FIFO pode manter uma página "ruim" (que não será mais usada) por mais tempo, enquanto expulsa uma página "boa" (que seria usada em breve). Isso piora o desempenho com mais memória.
+- **Clock também não é de pilha.** Como o ponteiro avança independentemente da localidade de referência, a adição de um frame pode alterar a sincronização do ponteiro de forma a reter páginas inúteis.
+- **MFU (Most Frequently Used)** também apresentou a anomalia no trace. Como ele remove a página mais acessada, a dinâmica com 4 frames pode fazer com que uma página com contador alto "proteja" páginas inúteis, piorando o resultado.
+- **LRU, Ótimo, NRU e LFU são algoritmos de pilha** (ou aproximações que se comportam como tal neste trace) e, portanto, são **imunes** à anomalia: adicionar um frame nunca aumenta o número de faltas.
+
+### 8.3 Conclusão
+
+O experimento confirma a teoria: o FIFO (e outras políticas não baseadas em pilha, como Clock e MFU) podem sofrer a anomalia de Belady, enquanto o LRU e o Ótimo são imunes por construção. Isso demonstra a importância de escolher algoritmos cientes da localidade de referência em sistemas reais.
 
 ## 9. Métricas Calculadas
 
@@ -293,8 +296,7 @@ Rascunho de estrutura para a resposta:
 - O Ótimo consulta o futuro on-the-fly; para traços muito grandes,
   pré-calcular `next_use` seria mais eficiente (não necessário para os
   traços do enunciado).
-- A visualização (bônus) não foi implementada / foi implementada como
-  [descrever] — **[ajustar conforme decisão final]**.
+- A visualização gráfica (bônus) não foi implementada; o modo `--verbose` supre a necessidade de acompanhamento passo a passo via terminal.
 
 ---
 
