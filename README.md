@@ -253,8 +253,8 @@ Taxa de faltas: 60.00%
 Evicções: 9
 Escritas em disco: 0
 Conjunto residente final:
-frame_ids: 0 1 2
-page_ids: 1 0 7
+frame_ids:   0   1   2
+page_ids:    1   0   7
 ```
 
 ### Rodar todos os algoritmos de uma vez
