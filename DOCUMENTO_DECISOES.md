@@ -4,7 +4,7 @@
 **Disciplina:** Sistemas Operacionais
 **Atividade:** Prática — Paginação
 **Linguagem:** Python 3.10+
-**Integrantes:** [preencher]
+**Integrantes:** [Bruno Augusto de Paulo]
 
 ---
 
