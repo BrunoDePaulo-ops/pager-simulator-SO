@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pager Simulator — visualização passo a passo</title>
+<!-- Fonte opcional: sem internet, cai para Arial/Helvetica sem prejuízo. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #000000;
+    --paper: #FFFFFF;
+    --red: #C8102E;
+    --red-tint: #FBE3E7;
+    --band: #EFEFEF;
+    --muted: #767676;
+    --mono: "IBM Plex Mono", Consolas, "Courier New", monospace;
+    --line: 22px;      /* altura de linha do editor (texto, números e marcação) */
+  }
+  * { box-sizing: border-box; }
+  /* Sem isto, um display definido numa classe vence o atributo hidden. */
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: Archivo, "Helvetica Neue", Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+  .topbar { height: 10px; background: var(--ink); }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 24px 32px; }
+
+  /* ---------------------------------------------------------- cabeçalho */
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 20px; padding: 18px 0 16px;
+    border-bottom: 2px solid var(--ink);
+  }
+  .brand { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 18px; }
+  h1 {
+    margin: 0; font-size: 44px; line-height: .9; font-weight: 900;
+    font-stretch: 70%; letter-spacing: -.02em; text-transform: uppercase;
+  }
+  h1 span { color: var(--red); }
+  .subtitle { margin: 0; font-size: 13px; font-weight: 500; }
+
+  .controls { display: flex; flex-wrap: wrap; border: 2px solid var(--ink); }
+  .control {
+    display: flex; flex-direction: column; gap: 2px; padding: 6px 12px;
+    border-right: 2px solid var(--ink);
+    font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .control:last-child { border-right: 0; }
+  .control select {
+    height: 30px; min-width: 120px; padding: 0; border: 0; background: transparent;
+    font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer;
+  }
+  .control select#trace { min-width: 210px; }
+  .stepper { display: flex; align-items: center; height: 30px; }
+  .stepper button {
+    width: 30px; height: 30px; border: 2px solid var(--ink); background: var(--paper);
+    font-size: 17px; font-weight: 800; line-height: 1; cursor: pointer; padding: 0;
+  }
+  .stepper button:hover { background: var(--ink); color: var(--paper); }
+  .stepper input {
+    width: 60px; height: 30px; border: 2px solid var(--ink); border-left: 0; border-right: 0;
+    text-align: center; font-size: 15px; font-weight: 700; letter-spacing: 0;
+    -moz-appearance: textfield;
+  }
+  .stepper input::-webkit-outer-spin-button,
+  .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+  /* ------------------------------------------------- duas colunas */
+  .layout { display: flex; flex-wrap: wrap; align-items: stretch; }
+  main { flex: 999 1 640px; min-width: 0; padding-right: 28px; }
+  .side {
+    flex: 1 1 380px; max-width: 460px; border-left: 2px solid var(--ink);
+    padding: 20px 0 0 24px;
+  }
+  .side-inner {
+    position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px;
+    height: calc(100vh - 16px); min-height: 480px; padding-bottom: 16px;
+  }
+  /* Editor minimizado: vira uma faixa estreita com um botão vertical. */
+  .layout.collapsed .side { flex: 0 0 52px; max-width: 52px; padding: 20px 0 0 8px; }
+  .layout.collapsed .side-inner > :not(.expand) { display: none; }
+  .expand { display: none; }
+  .layout.collapsed .expand {
+    display: flex; align-items: center; gap: 10px; writing-mode: vertical-rl;
+    border: 2px solid var(--ink); background: var(--paper); padding: 14px 6px; cursor: pointer;
+    font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .layout.collapsed .expand:hover { background: var(--ink); color: var(--paper); }
+
+  /* ------------------------------------------------------- métricas */
+  .metrics { display: flex; flex-wrap: wrap; border-bottom: 2px solid var(--ink); }
+  .metric {
+    flex: 1 1 110px; padding: 14px 12px; border-right: 1px solid var(--ink);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .metric:first-child { padding-left: 0; }
+  .metric:last-child { border-right: 0; padding-right: 0; }
+  .metric b { font-size: 40px; line-height: 1; font-weight: 800; font-stretch: 80%; }
+  .metric b small { font-size: 18px; font-weight: 500; }
+  .metric > span { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .metric.red b { color: var(--red); }
+
+  /* -------------------------------------------------- linha do tempo */
+  .timeline { padding: 20px 0; display: flex; flex-direction: column; gap: 14px; border-bottom: 2px solid var(--ink); }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 10px; }
+  h2 { margin: 0; font-size: 20px; font-weight: 800; font-stretch: 85%; text-transform: uppercase; letter-spacing: .01em; }
+  h2 .num { color: var(--red); margin-right: 12px; }
+  .legend { margin: 0; font-size: 12px; font-weight: 500; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+  .sw { display: inline-block; width: 11px; height: 11px; vertical-align: -1px; margin-right: 5px; }
+  .sw.red { background: var(--red); }
+  .sw.box { border: 2px solid var(--ink); }
+  .window-info { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .note {
+    margin: 0; padding: 10px 14px; border-left: 6px solid var(--ink); background: var(--band);
+    font-size: 14px; font-weight: 500;
+  }
+  .scroll { overflow: auto; max-height: 62vh; }
+  .grid { display: grid; border-top: 2px solid var(--ink); }
+  .cell {
+    height: 42px; min-width: 32px; display: flex; align-items: center; justify-content: center;
+    font-size: 17px; font-weight: 600; border-bottom: 1px solid var(--ink);
+  }
+  .cell.label {
+    justify-content: flex-start; font-size: 11px; font-weight: 800; letter-spacing: .08em;
+    text-transform: uppercase; position: sticky; left: 0; background: var(--paper); z-index: 1;
+    padding-right: 8px; white-space: nowrap;
+  }
+  .cell.thick { border-bottom-width: 2px; }
+  .cell.last { border-bottom: 0; }
+  .cell.future { color: var(--muted); font-weight: 500; }
+  .cell.ref { font-weight: 800; }
+  .cell.cur { background: var(--band); }
+  .cell.ref.cur { background: var(--ink); color: var(--paper); }
+  .cell.loaded { background: var(--red); color: var(--paper); font-weight: 800; }
+  .cell.hit { box-shadow: inset 0 0 0 2px var(--ink); font-weight: 800; }
+  .cell.fault { color: var(--red); font-weight: 900; }
+  .status { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 500; min-height: 24px; }
+  .status::before { content: "→"; color: var(--red); font-weight: 800; margin-right: 10px; }
+  .error { margin: 0; padding: 10px 14px; border: 2px solid var(--red); color: var(--red); font-weight: 700; }
+
+  /* -------------------------------------------- controles de execução */
+  .run { padding: 18px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
+  .bar { display: flex; flex-wrap: wrap; border: 2px solid var(--ink); }
+  .bar button {
+    height: 46px; padding: 0 16px; border: 0; border-right: 2px solid var(--ink);
+    background: var(--paper); font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .bar button:last-child { border-right: 0; }
+  .bar button:hover { background: var(--band); }
+  .bar button.primary { background: var(--ink); color: var(--paper); font-weight: 800; padding: 0 24px; }
+  .bar button.primary:hover { background: #333333; }
+  .bar button:disabled { color: var(--muted); cursor: default; background: var(--paper); }
+  .bar button.primary:disabled { background: #555555; color: #DDDDDD; }
+  .slider {
+    flex: 1 1 200px; display: flex; align-items: center; gap: 12px;
+    font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .slider input { flex: 1; accent-color: var(--red); height: 44px; }
+  .hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  details { margin-top: 20px; border-top: 2px solid var(--ink); padding-top: 14px; }
+  summary { cursor: pointer; font-weight: 800; text-transform: uppercase; font-size: 12px; letter-spacing: .08em; }
+  pre { margin: 12px 0 0; font: 14px/1.5 var(--mono); }
+
+  /* ------------------------------------------------------------ editor */
+  .tag {
+    display: inline-block; margin-left: 8px; padding: 2px 7px; vertical-align: 3px;
+    background: var(--red); color: var(--paper); font-size: 11px; letter-spacing: .08em;
+  }
+  .side-actions { display: flex; gap: 14px; align-items: baseline; }
+  .linkbtn {
+    border: 0; background: none; padding: 0; cursor: pointer;
+    font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
+  }
+  .linkbtn:hover { color: var(--red); }
+  .side-hint { margin: 0; font-size: 12px; font-weight: 600; color: #3D3D3D; }
+  .code { flex: 1; min-height: 240px; display: flex; border: 2px solid var(--ink); overflow: hidden; }
+  .code:focus-within { outline: 3px solid var(--red); outline-offset: 2px; }
+  .gutter {
+    flex: none; width: 46px; overflow: hidden; background: #F4F4F4; border-right: 1px solid var(--ink);
+    /* Folga embaixo: a barra de rolagem horizontal do textarea reduz a
+       altura útil dele; sem a folga a numeração não rola até o fim. */
+    padding: 8px 0 48px; font: 500 12px/var(--line) var(--mono); color: var(--muted); text-align: right;
+    user-select: none;
+  }
+  .gutter div { height: var(--line); padding-right: 8px; }
+  .gutter div.cur { background: var(--red); color: var(--paper); font-weight: 700; }
+  .code-area { position: relative; flex: 1; min-width: 0; }
+  .hl {
+    position: absolute; left: 0; right: 0; height: var(--line); background: var(--red-tint);
+    pointer-events: none;
+  }
+  .code textarea {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; resize: none;
+    border: 0; outline: none; background: transparent; padding: 8px 12px;
+    font: 500 15px/var(--line) var(--mono); white-space: pre; overflow: auto; tab-size: 4;
+  }
+  .side-foot {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
+    gap: 8px 14px; font-size: 13px;
+  }
+  .side-foot code { font: 600 13px var(--mono); background: var(--band); padding: 0 4px; }
+
+  /* Tela estreita: o editor desce para baixo da tabela. */
+  @media (max-width: 1080px) {
+    main { padding-right: 0; }
+    .side, .layout.collapsed .side {
+      flex: 1 1 100%; max-width: none; border-left: 0; border-top: 2px solid var(--ink);
+      padding: 20px 0 0;
+    }
+    .side-inner { position: static; height: auto; }
+    .code { height: 340px; flex: none; }
+    .layout.collapsed .expand { writing-mode: horizontal-tb; padding: 10px 14px; }
+  }
+  @media (max-width: 700px) {
+    h1 { font-size: 36px; }
+    .control, .control:last-child { border-right: 0; border-bottom: 2px solid var(--ink); width: 100%; }
+    .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric, .metric:first-child, .metric:last-child { padding: 12px 0; border-right: 0; border-bottom: 1px solid var(--ink); }
+  }
+</style>
+</head>
+<body>
+<div class="topbar"></div>
+<div class="wrap">
+
+<header>
+  <div class="brand">
+    <h1>Pager<span>/</span>Sim</h1>
+    <p class="subtitle">Simulador de substituição de páginas — Sistemas Operacionais</p>
+  </div>
+  <div class="controls">
+    <div class="control">
+      <label for="trace">Traço</label>
+      <select id="trace"></select>
+    </div>
+    <label class="control">Algoritmo
+      <select id="algo"></select>
+    </label>
+    <div class="control">
+      <label for="frames">Frames</label>
+      <div class="stepper">
+        <button type="button" id="frames-dec" aria-label="Menos um frame">−</button>
+        <input type="number" id="frames" min="1" value="3" inputmode="numeric">
+        <button type="button" id="frames-inc" aria-label="Mais um frame">+</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="layout" id="layout">
+
+<main>
+  <section class="metrics" aria-label="Métricas até o passo atual">
+    <div class="metric"><b><span id="m-step">0</span><small>/<span id="m-total">0</span></small></b><span>Passo</span></div>
+    <div class="metric red"><b id="m-faults">0</b><span>Faltas</span></div>
+    <div class="metric"><b id="m-hits">0</b><span>Acertos</span></div>
+    <div class="metric"><b id="m-rate">—</b><span>Taxa de faltas</span></div>
+    <div class="metric"><b id="m-evictions">0</b><span>Evicções</span></div>
+    <div class="metric"><b id="m-writes">0</b><span>Escritas em disco</span></div>
+  </section>
+
+  <section class="timeline" aria-label="Linha do tempo">
+    <div class="head">
+      <h2><span class="num">01</span><span id="title">—</span></h2>
+      <p class="legend">
+        <span><span class="sw red"></span>carregada</span>
+        <span><span class="sw box"></span>acerto</span>
+        <span>F falta · A acerto · * escrita em disco · w acesso de escrita</span>
+      </p>
+    </div>
+    <p class="window-info" id="window-info" hidden></p>
+    <p class="note" id="note" hidden></p>
+    <div class="scroll"><div class="grid" id="grid" role="table" aria-label="Estado dos frames a cada referência"></div></div>
+    <p class="error" id="error" role="alert" hidden></p>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="run" aria-label="Controles de execução">
+    <div class="bar">
+      <button type="button" id="first">Início</button>
+      <button type="button" id="prev">← Voltar</button>
+      <button type="button" id="next" class="primary">Avançar →</button>
+      <button type="button" id="last">Executar tudo ⇥</button>
+    </div>
+    <label class="slider">Passo
+      <input type="range" id="slider" min="0" max="0" value="0" step="1">
+    </label>
+  </section>
+  <p class="hint">Atalhos: ← → avançam e voltam, Home e End vão ao início e ao fim.</p>
+
+  <details>
+    <summary>Resumo no formato do pager.py</summary>
+    <pre id="cli"></pre>
+  </details>
+</main>
+
+<aside class="side" id="side" aria-labelledby="editor-title">
+  <div class="side-inner">
+    <button type="button" class="expand" id="expand" aria-controls="side" aria-expanded="false">◂ Editar traço</button>
+
+    <div class="head">
+      <h2 id="editor-title"><span class="num">02</span>Traço <span class="tag" id="edited-tag" hidden>editado</span></h2>
+      <div class="side-actions">
+        <button type="button" class="linkbtn" id="restore" hidden>Restaurar original</button>
+        <button type="button" class="linkbtn" id="collapse" aria-controls="side" aria-expanded="true">Minimizar ▸</button>
+      </div>
+    </div>
+    <p class="side-hint">Edite à vontade: a tabela acompanha enquanto você digita. A linha da referência atual fica marcada.</p>
+
+    <div class="code">
+      <div class="gutter" id="gutter" aria-hidden="true"></div>
+      <div class="code-area">
+        <div class="hl" id="hl" aria-hidden="true" hidden></div>
+        <textarea id="trace-text" spellcheck="false" autocomplete="off" wrap="off" aria-label="Conteúdo do traço"></textarea>
+      </div>
+    </div>
+
+    <div class="side-foot">
+      <span><code>7</code> leitura · <code>1 W</code> escrita · <code># …</code> comentário</span>
+      <button type="button" class="linkbtn" id="open-file">Abrir arquivo .trace…</button>
+      <input type="file" id="file" accept=".trace,.txt,text/plain" hidden>
+    </div>
+  </div>
+</aside>
+
+</div>
+</div>
+
+<script>
+"use strict";
+
+// Quantas colunas (referências) a tabela mostra de uma vez. Traços maiores
+// que isso são exibidos numa janela que acompanha o passo atual.
+const WINDOW = 24;
+// Onde a página lembra se o editor estava minimizado.
+const COLLAPSE_KEY = "pager.editorMinimizado";
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  sim: null,          // resposta de /api/simular
+  step: 0,            // referências já processadas (0..total)
+  uploaded: null,     // {name, text} do arquivo aberto pelo usuário
+  name: "",           // nome do traço em edição (arquivo de origem)
+  original: "",       // texto original desse traço, para "Restaurar"
+  maxFrames: 1024,
+  cum: null,          // contagens acumuladas por passo
+  pending: 0,         // id da última requisição (ignora respostas velhas)
+  stale: false,       // a última simulação falhou: tabela é da anterior
+};
+
+// ---------------------------------------------------------------- API
+
+async function loadOptions() {
+  const res = await fetch("/api/opcoes");
+  const data = await res.json();
+  state.maxFrames = data.max_frames;
+  $("frames").max = data.max_frames;
+  for (const name of data.traces) {
+    $("trace").append(new Option(name, "dir:" + name));
+  }
+  for (const a of data.algorithms) {
+    $("algo").append(new Option(a.name, a.id));
+  }
+  $("algo").value = "lru";
+  if (data.traces.length === 0) {
+    // Sem a pasta traces/: começa com um traço em branco para digitar.
+    setEditor("novo.trace", "# Digite as referências, uma por linha (ex.: 7 ou 1 W)\n");
+    return;
+  }
+  $("trace").value = data.traces.includes("silberschatz2001.trace")
+    ? "dir:silberschatz2001.trace" : $("trace").options[0].value;
+  await loadDirTrace($("trace").value.slice(4));
+}
+
+// Carrega no editor um traço da pasta traces/.
+async function loadDirTrace(name) {
+  const res = await fetch("/api/traco?nome=" + encodeURIComponent(name));
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Não foi possível ler o traço.");
+  setEditor(name, data.text);
+}
+
+// Põe um texto no editor como o "original" daquele traço.
+function setEditor(name, text) {
+  // O textarea troca CRLF (arquivos do Windows) por LF; normaliza antes,
+  // senão o texto original nunca seria igual ao do editor ("editado").
+  text = text.replace(/\r\n?/g, "\n");
+  state.name = name;
+  state.original = text;
+  $("trace-text").value = text;
+  $("trace-text").scrollTop = 0;
+  markEdited();
+  renderGutter();
+}
+
+function markEdited() {
+  const edited = $("trace-text").value !== state.original;
+  $("edited-tag").hidden = !edited;
+  $("restore").hidden = !edited;
+  return edited;
+}
+
+function readFrames() {
+  const n = Number($("frames").value);
+  if (!Number.isInteger(n) || n < 1) return null;
+  return n;
+}
+
+async function simulate({ keepStep }) {
+  const frames = readFrames();
+  if (frames === null) {
+    showError("Número de frames deve ser um inteiro maior ou igual a 1.");
+    return;
+  }
+  // A simulação usa sempre o texto do editor: o traço escolhido, um
+  // arquivo aberto ou qualquer edição feita na página.
+  const payload = {
+    algo: $("algo").value,
+    frames,
+    trace_name: state.name + (markEdited() ? " (editado)" : ""),
+    trace_text: $("trace-text").value,
+  };
+
+  const id = ++state.pending;
+  let data;
+  try {
+    const res = await fetch("/api/simular", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Erro na simulação.");
+  } catch (e) {
+    if (id === state.pending) {
+      showError(e.message === "Failed to fetch"
+        ? "Sem conexão com o servidor. O visual.py ainda está rodando?" : e.message);
+      // A tabela continua a da simulação anterior; a marcação no editor
+      // poderia apontar para uma linha que já não é a referência certa.
+      state.stale = true;
+      renderGutter();
+    }
+    return;
+  }
+  if (id !== state.pending) return;  // chegou outra resposta mais nova
+
+  showError(null);
+  state.stale = false;
+  state.sim = data;
+  state.cum = accumulate(data.steps);
+  const total = data.steps.length;
+  state.step = keepStep ? Math.min(state.step, total) : 0;
+  $("slider").max = total;
+  render();
+}
+
+function accumulate(steps) {
+  // cum[i] = contagens depois de i passos (cum[0] = tudo zero)
+  const cum = [{ faults: 0, hits: 0, evictions: 0, writes: 0 }];
+  for (const s of steps) {
+    const p = cum[cum.length - 1];
+    cum.push({
+      faults: p.faults + (s.hit ? 0 : 1),
+      hits: p.hits + (s.hit ? 1 : 0),
+      evictions: p.evictions + (s.victim !== null ? 1 : 0),
+      writes: p.writes + (s.wrote ? 1 : 0),
+    });
+  }
+  return cum;
+}
+
+// ------------------------------------------------------------ desenho
+
+function cell(text, classes) {
+  const div = document.createElement("div");
+  div.className = "cell " + classes;
+  div.setAttribute("role", "cell");
+  div.textContent = text;
+  return div;
+}
+
+function render() {
+  const sim = state.sim;
+  if (!sim) return;
+  const total = sim.steps.length;
+  const step = state.step;
+  const n = sim.frames;
+  const c = state.cum[step];
+
+  $("m-step").textContent = step;
+  $("m-total").textContent = total;
+  $("m-faults").textContent = c.faults;
+  $("m-hits").textContent = c.hits;
+  $("m-rate").textContent = step ? Math.round(c.faults / step * 100) + "%" : "—";
+  $("m-evictions").textContent = c.evictions;
+  $("m-writes").textContent = c.writes;
+  $("title").textContent = `${sim.algo_name} · ${n} ${n === 1 ? "frame" : "frames"} · ${sim.trace_name}`;
+  $("slider").value = step;
+
+  // Janela de colunas: todas, se couberem; senão WINDOW em volta do passo.
+  let start = 0, end = total;
+  if (total > WINDOW) {
+    start = Math.max(0, Math.min(step - Math.ceil(WINDOW * 0.75), total - WINDOW));
+    end = start + WINDOW;
+    $("window-info").hidden = false;
+    $("window-info").textContent =
+      `Mostrando as referências ${start + 1}–${end} de ${total}; a janela acompanha o passo atual.`;
+  } else {
+    $("window-info").hidden = true;
+  }
+  const cols = end - start;
+
+  const grid = $("grid");
+  grid.style.gridTemplateColumns = `84px repeat(${cols}, minmax(32px, 1fr))`;
+  grid.style.minWidth = (84 + cols * 34) + "px";
+  const frag = document.createDocumentFragment();
+
+  const rows = ["Ref."];
+  for (let k = 0; k < n; k++) rows.push("Frame " + k);
+  rows.push("Result.", "Saiu");
+
+  rows.forEach((label, r) => {
+    const edge = (r === 0 || r === n) ? " thick" : "";
+    const last = r === rows.length - 1 ? " last" : "";
+    frag.append(cell(label, "label" + edge + last));
+    for (let j = start; j < end; j++) {
+      const done = j < step;
+      const cur = j === step - 1 ? " cur" : "";
+      const s = sim.steps[j];
+      const [page, access] = sim.refs[j];
+      let text = "", cls = edge + last + cur;
+      if (r === 0) {
+        text = page + (access === "W" ? "w" : "");
+        cls += done ? " ref" : " future";
+      } else if (r <= n) {
+        if (done) {
+          const k = r - 1;
+          const pg = s.frames[k];
+          text = pg === null ? "" : String(pg);
+          if (!s.hit && s.frame === k) cls += " loaded";
+          else if (s.hit && s.frame === k) cls += " hit";
+        }
+      } else if (r === n + 1) {
+        if (done) { text = s.hit ? "A" : "F"; if (!s.hit) cls += " fault"; }
+      } else if (done && s.victim !== null) {
+        text = s.victim + (s.wrote ? "*" : "");
+      }
+      frag.append(cell(text, cls));
+    }
+  });
+  grid.replaceChildren(frag);
+
+  // Com frames >= páginas distintas, tudo cabe na memória: o resultado
+  // para de mudar e os frames extras ficam vazios. Avisa para não parecer bug.
+  const distinct = new Set(sim.refs.map((r) => r[0])).size;
+  $("note").hidden = n < distinct;
+  $("note").textContent = n < distinct ? "" :
+    `Este traço usa só ${distinct} ${distinct === 1 ? "página distinta" : "páginas distintas"}. ` +
+    `Com ${distinct} ou mais frames todas cabem na memória: ocorrem só as ${distinct} faltas obrigatórias ` +
+    `(a primeira referência a cada página), nenhuma evicção, e ` +
+    (n > distinct ? `${n - distinct === 1 ? "o frame extra fica vazio" : `os ${n - distinct} frames extras ficam vazios`}. ` : "nenhum frame sobra. ") +
+    `Aumentar os frames além disso não muda mais nada.`;
+
+  $("status").textContent = describe(step);
+  $("first").disabled = $("prev").disabled = step === 0;
+  $("next").disabled = $("last").disabled = step === total;
+  $("cli").textContent = cliSummary();
+  renderGutter();
+}
+
+function describe(step) {
+  const sim = state.sim;
+  const total = sim.steps.length;
+  if (step === 0) return "Pronto. Avance para processar a primeira referência.";
+  const s = sim.steps[step - 1];
+  const [page, access] = sim.refs[step - 1];
+  const tipo = access === "W" ? "Escrita" : "Leitura";
+  let text;
+  if (s.hit) {
+    text = `${tipo} da página ${page}: acerto. A página já estava no frame ${s.frame}.`;
+  } else if (s.victim !== null) {
+    text = `${tipo} da página ${page}: falta. Ela entrou no frame ${s.frame}, no lugar da página ${s.victim}` +
+      (s.wrote ? " (modificada, gravada em disco)." : ".");
+  } else {
+    text = `${tipo} da página ${page}: falta. Ela entrou no frame ${s.frame}, que estava livre.`;
+  }
+  return step === total ? text + " Fim do traço." : text;
+}
+
+function cliSummary() {
+  // Mesmo texto que `python pager.py` imprime para o traço inteiro.
+  const sim = state.sim, sm = sim.summary;
+  const col = (label, values) => label.padEnd(10) + values.map((v) => String(v).padStart(4)).join("");
+  return [
+    `Algoritmo: ${sim.algo.toUpperCase()}`,
+    `Frames: ${sim.frames}`,
+    `Referências: ${sm.references}`,
+    `Faltas de página: ${sm.faults}`,
+    `Taxa de faltas: ${sm.fault_rate.toFixed(2)}%`,
+    `Evicções: ${sm.evictions}`,
+    `Escritas em disco: ${sm.disk_writes}`,
+    "Conjunto residente final:",
+    col("frame_ids:", sm.final_pages.map((_, i) => i)),
+    col("page_ids:", sm.final_pages.map((p) => (p === null ? "." : p))),
+  ].join("\n");
+}
+
+function showError(message) {
+  $("error").hidden = !message;
+  $("error").textContent = message || "";
+}
+
+// --------------------------------------------- editor: linhas e marcação
+
+const LINE = 22;          // igual a --line no CSS
+const PAD_TOP = 8;        // padding superior do textarea e da numeração
+
+// Linha do arquivo da referência atual (null antes do 1º passo).
+function currentLine() {
+  if (!state.sim || state.step === 0 || state.stale) return null;
+  return state.sim.refs[state.step - 1][2];
+}
+
+function renderGutter() {
+  const ta = $("trace-text");
+  const count = ta.value.split("\n").length;
+  const cur = currentLine();
+  const frag = document.createDocumentFragment();
+  for (let i = 1; i <= count; i++) {
+    const d = document.createElement("div");
+    d.textContent = i;
+    if (i === cur) d.className = "cur";
+    frag.append(d);
+  }
+  $("gutter").replaceChildren(frag);
+  syncEditor();
+}
+
+// Acompanha a rolagem do textarea na numeração e na faixa da linha atual.
+function syncEditor() {
+  const ta = $("trace-text");
+  $("gutter").scrollTop = ta.scrollTop;
+  const cur = currentLine();
+  const hl = $("hl");
+  hl.hidden = cur === null;
+  if (cur !== null) hl.style.top = (PAD_TOP + (cur - 1) * LINE - ta.scrollTop) + "px";
+}
+
+// Rola o editor para mostrar a linha atual (só se ninguém estiver digitando).
+function revealCurrentLine() {
+  const ta = $("trace-text");
+  const cur = currentLine();
+  if (cur === null || document.activeElement === ta) return;
+  const top = PAD_TOP + (cur - 1) * LINE;
+  if (top < ta.scrollTop || top + LINE > ta.scrollTop + ta.clientHeight) {
+    ta.scrollTop = top - ta.clientHeight / 2;
+    syncEditor();
+  }
+}
+
+// ------------------------------------------------- minimizar o editor
+
+function setCollapsed(collapsed) {
+  $("layout").classList.toggle("collapsed", collapsed);
+  $("collapse").setAttribute("aria-expanded", String(!collapsed));
+  $("expand").setAttribute("aria-expanded", String(!collapsed));
+  try { localStorage.setItem(COLLAPSE_KEY, collapsed ? "1" : "0"); } catch (e) { /* modo privado */ }
+  if (!collapsed) { renderGutter(); revealCurrentLine(); }
+}
+
+// ------------------------------------------------------------- eventos
+
+function go(step) {
+  if (!state.sim) return;
+  state.step = Math.max(0, Math.min(state.sim.steps.length, step));
+  render();
+  revealCurrentLine();
+}
+
+let framesTimer = 0;
+function framesChanged() {
+  clearTimeout(framesTimer);
+  framesTimer = setTimeout(() => simulate({ keepStep: true }), 250);
+}
+
+function setFrames(n) {
+  $("frames").value = Math.max(1, Math.min(state.maxFrames, n));
+  framesChanged();
+}
+
+$("first").addEventListener("click", () => go(0));
+$("prev").addEventListener("click", () => go(state.step - 1));
+$("next").addEventListener("click", () => go(state.step + 1));
+$("last").addEventListener("click", () => go(Infinity));
+$("slider").addEventListener("input", (e) => go(Number(e.target.value)));
+$("algo").addEventListener("change", () => simulate({ keepStep: true }));
+$("frames").addEventListener("input", framesChanged);
+$("frames-dec").addEventListener("click", () => setFrames((readFrames() || 2) - 1));
+$("frames-inc").addEventListener("click", () => setFrames((readFrames() || 0) + 1));
+$("collapse").addEventListener("click", () => { setCollapsed(true); $("expand").focus(); });
+$("expand").addEventListener("click", () => { setCollapsed(false); $("trace-text").focus(); });
+
+$("trace").addEventListener("change", async () => {
+  const choice = $("trace").value;
+  try {
+    if (choice === "upload") setEditor(state.uploaded.name, state.uploaded.text);
+    else await loadDirTrace(choice.slice(4));
+  } catch (e) {
+    showError(e.message);
+    return;
+  }
+  simulate({ keepStep: false });
+});
+
+let textTimer = 0;
+$("trace-text").addEventListener("input", () => {
+  markEdited();
+  renderGutter();
+  clearTimeout(textTimer);
+  textTimer = setTimeout(() => simulate({ keepStep: true }), 400);
+});
+$("trace-text").addEventListener("scroll", syncEditor);
+$("restore").addEventListener("click", () => {
+  $("trace-text").value = state.original;
+  markEdited();
+  renderGutter();
+  simulate({ keepStep: true });
+});
+
+$("open-file").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  state.uploaded = { name: file.name, text: await file.text() };
+  let opt = $("trace").querySelector('option[value="upload"]');
+  if (!opt) {
+    opt = new Option("", "upload");
+    $("trace").append(opt);
+  }
+  opt.textContent = "arquivo: " + file.name;
+  $("trace").value = "upload";
+  setEditor(file.name, state.uploaded.text);
+  e.target.value = "";  // permite reabrir o mesmo arquivo depois de editá-lo
+  simulate({ keepStep: false });
+});
+
+document.addEventListener("keydown", (e) => {
+  const tag = e.target.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "ArrowRight") { go(state.step + 1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { go(state.step - 1); e.preventDefault(); }
+  else if (e.key === "Home") { go(0); e.preventDefault(); }
+  else if (e.key === "End") { go(Infinity); e.preventDefault(); }
+});
+
+let startCollapsed = false;
+try { startCollapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (e) { /* modo privado */ }
+setCollapsed(startCollapsed);
+
+loadOptions()
+  .then(() => simulate({ keepStep: false }))
+  .catch(() => showError("Não foi possível falar com o servidor. Rode: python visual.py"));
+</script>
+</body>
+</html>

@@ -169,3 +169,17 @@ def test_escritas_real():
     assert len(refs) == 10
     assert refs[0].access_type == "W"
     assert refs[1].access_type == "R"
+
+def test_aceita_bom_utf8(tmp_path):
+    # Bloco de Notas pode salvar "UTF-8 com BOM"; a 1ª linha não pode falhar.
+    p = tmp_path / "bom.trace"
+    p.write_bytes(b"\xef\xbb\xbf7\r\n0 W\r\n")
+    assert [(r.page_id, r.access_type) for r in parse_trace(p)] == [(7, "R"), (0, "W")]
+
+
+def test_so_quebras_de_linha_reais_contam(tmp_path):
+    # Form feed não é quebra de linha: "1<FF>2" é uma linha só, inválida.
+    p = tmp_path / "ff.trace"
+    p.write_bytes(b"1\x0c2\n3\n")
+    with pytest.raises(TraceParseError, match="Linha 1"):
+        parse_trace(p)

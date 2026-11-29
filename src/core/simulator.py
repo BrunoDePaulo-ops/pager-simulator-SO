@@ -13,6 +13,7 @@ PageReplacementAlgorithm (Strategy).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from src.algorithms.base import AccessResult, PageReplacementAlgorithm
 from src.core.memory import Memory
@@ -52,10 +53,16 @@ def run_simulation(
     n_frames: int,
     references: list[Reference],
     verbose: bool = False,
+    on_step: Callable[[int, Reference, AccessResult, Memory], None] | None = None,
 ) -> SimulationResult:
     """
     Executa a simulação. Se verbose=True, imprime uma linha por referência
     (delega para src.output.verbose).
+
+    on_step, se informado, é chamado após cada referência com
+    (passo 1-based, referência, resultado, memória). A visualização
+    (src/visual) usa isso para registrar o estado dos frames passo a passo
+    sem duplicar a lógica de simulação.
     """
     memory = Memory(n_frames)
     metrics = Metrics()
@@ -82,6 +89,8 @@ def run_simulation(
 
         if printer is not None:
             printer.print_step(idx + 1, ref, result, memory)
+        if on_step is not None:
+            on_step(idx + 1, ref, result, memory)
 
     if printer is not None:
         printer.print_footer()

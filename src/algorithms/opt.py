@@ -4,10 +4,12 @@
 Remove a página cujo próximo acesso está mais distante no futuro.
 Páginas que nunca mais serão acessadas têm prioridade (next_use = None).
 
-Precisa do trace completo e do índice atual para calcular next_use.
-O base.py NÃO passa o trace para select_victim — então este algoritmo
-sobrescreve on_access() para pré-calcular next_use antes de delegar
-ao fluxo comum.
+Precisa do trace completo. O simulator entrega o trace em set_trace(),
+que pré-calcula, para cada posição i, a próxima posição em que a mesma
+página aparece (ou None). Com isso, o next_use de uma página só muda
+quando ela é acessada: em cada referência basta atualizar a página
+acessada, em vez de varrer o resto do trace para todas as residentes
+(que custava O(referências² × frames) e travava traços grandes).
 """
 from __future__ import annotations
 
@@ -22,12 +24,17 @@ class OptAlgorithm(PageReplacementAlgorithm):
     name = "opt"
 
     def __init__(self) -> None:
-        self._trace: list[Reference] = []
-        self._idx: int = 0
+        # _next[i] = próximo índice j > i com a mesma página de i, ou None
+        self._next: list[int | None] = []
 
     def set_trace(self, trace: list[Reference]) -> None:
-        """Chamado pelo simulator antes de começar."""
-        self._trace = trace
+        """Chamado pelo simulator antes de começar. O(referências)."""
+        self._next = [None] * len(trace)
+        seen: dict[int, int] = {}
+        for i in range(len(trace) - 1, -1, -1):  # de trás para frente
+            page_id = trace[i].page_id
+            self._next[i] = seen.get(page_id)
+            seen[page_id] = i
 
     def on_access(
         self,
@@ -36,19 +43,17 @@ class OptAlgorithm(PageReplacementAlgorithm):
         idx: int,
         memory: Memory,
     ) -> AccessResult:
-        self._idx = idx
-        # Atualiza next_use de todas as páginas residentes antes de decidir
-        for frame in memory.frames:
-            if frame.page is not None:
-                frame.page.next_use = self._next_use(frame.page.id, idx)
-        return super().on_access(page_id, access_type, idx, memory)
+        # As residentes já têm o next_use certo: o de cada uma foi
+        # calculado no último acesso a ela, e ela não apareceu desde então
+        # (senão teria sido acessada). A página da referência atual não
+        # está entre elas numa falta, então select_victim decide certo.
+        result = super().on_access(page_id, access_type, idx, memory)
 
-    def _next_use(self, page_id: int, current_idx: int) -> int | None:
-        """Próximo índice > current_idx em que page_id aparece, ou None."""
-        for j in range(current_idx + 1, len(self._trace)):
-            if self._trace[j].page_id == page_id:
-                return j
-        return None
+        # A página acessada (acerto ou recém-carregada) passa a ter como
+        # próximo uso a próxima ocorrência depois de idx.
+        frame = memory.frames[result.frame_id]
+        frame.page.next_use = self._next[idx] if idx < len(self._next) else None
+        return result
 
     def select_victim(self, frames: list[Frame]) -> Page:
         residents = [f.page for f in frames if f.page is not None]
