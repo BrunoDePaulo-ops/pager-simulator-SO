@@ -71,6 +71,7 @@ O simulador é dividido em **camadas**, cada uma com uma responsabilidade clara:
 ```
 pager-simulator-so/
 ├── pager.py                    # Entry point (delega para src.cli.main)
+├── visual.py                   # Visualização passo a passo (bônus)
 ├── requirements.txt            # Dependências (pytest)
 ├── README.md                   # Este arquivo
 ├── DOCUMENTO_DECISOES.md       # Decisões de implementação
@@ -98,6 +99,11 @@ pager-simulator-so/
 │   │   ├── nru.py
 │   │   ├── lfu.py
 │   │   └── mfu.py
+│   │
+│   ├── visual/                 # Bônus: servidor local + página
+│   │   ├── api.py              # Simulação para a página (usa src/core)
+│   │   ├── server.py           # HTTP local (127.0.0.1)
+│   │   └── static/index.html   # A página
 │   │
 │   └── output/
 │       ├── __init__.py
@@ -191,8 +197,7 @@ As decisões arquiteturais estão documentadas em [`DOCUMENTO_DECISOES.md`](DOCU
 ## Limitações
 
 - **Single-thread:** o simulador roda um algoritmo por vez. Não há paralelismo.
-- **Ótimo on-the-fly:** a cada referência, o `OptAlgorithm` procura no trace o próximo uso de cada página residente (custo desprezível para os traces do enunciado, mas quadrático no tamanho do trace; pré-calcular `next_use` resolveria para traces gigantes).
-- **Sem visualização gráfica:** o modo `--verbose` é texto puro. Uma visualização gráfica é um bônus opcional não implementado.
+- **Visualização com teto de frames:** a página aceita até 1024 frames (a CLI não tem limite). Mais que isso não cabe numa tabela legível, e frames além do número de páginas distintas nunca são usados.
 
 ## Instalação
 
@@ -257,6 +262,23 @@ frame_ids:   0   1   2
 page_ids:    1   0   7
 ```
 
+## Visualização passo a passo (bônus)
+
+```bash
+python3 visual.py
+```
+
+Abre no navegador uma página que mostra, a cada referência, o estado de todos os frames, destacando acerto ou falta, a página que entrou e a que saiu (com escrita em disco, se houver). Dá para:
+
+- avançar e voltar um passo por vez, ir a qualquer passo pelo controle deslizante ou executar tudo de uma vez (atalhos: ← → Home End);
+- escolher qualquer algoritmo, qualquer número de frames (≥ 1) e um traço da pasta `traces/` ou **qualquer arquivo `.trace`** do computador ("Abrir arquivo .trace…");
+- **editar o traço na própria página**: o editor fica numa coluna à direita da tabela (dá para ver os dois ao mesmo tempo), com números de linha e a linha da referência atual marcada; a simulação é refeita enquanto você digita (erros de formato mostram a linha; "Restaurar original" desfaz as edições);
+- **minimizar o editor** ("Minimizar ▸") para a tabela ocupar a largura toda; a página lembra a escolha. Em telas estreitas o editor fica abaixo da tabela.
+
+Quando o número de frames chega ao número de páginas distintas do traço, a página avisa que a partir dali o resultado não muda mais (só ocorrem as faltas obrigatórias e os frames extras ficam vazios).
+
+A página não tem simulação própria: o servidor (`src/visual/`) roda o mesmo `run_simulation()` da linha de comando, então os números são sempre iguais aos do `pager.py`. O resumo no fim da página repete a saída da CLI para conferência. Tudo usa só a biblioteca padrão do Python; o servidor escuta apenas em `127.0.0.1` (opções: `--port 8000`, `--no-browser`; Ctrl+C encerra).
+
 ### Rodar todos os algoritmos de uma vez
 
 ```bash
@@ -266,7 +288,7 @@ python3 scripts/validate.py      # compara com o gabarito do PDF
 
 ## Testes
 
-O projeto tem **72 testes** cobrindo parser, algoritmos, integração e formato da saída. Eles podem ser rodados de qualquer pasta (`tests/conftest.py` ajusta o diretório).
+O projeto tem **182 testes** cobrindo parser, algoritmos, integração, formato da saída e visualização. Eles podem ser rodados de qualquer pasta (`tests/conftest.py` ajusta o diretório).
 
 ### Rodar todos os testes
 
@@ -283,7 +305,7 @@ tests/test_fifo.py::test_silberschatz_3_frames PASSED
 ...
 tests/test_trace_parser.py::test_escritas_real PASSED
 
-============================== 72 passed in 0.38s ==============================
+============================== 182 passed in 4.61s ==============================
 ```
 
 ### Rodar testes específicos
@@ -306,7 +328,7 @@ pytest tests/ -k "fifo"
 
 | Arquivo | Testes | O que cobre |
 |---|---|---|
-| `test_trace_parser.py` | 18 | Parser: comentários, R/W, erros (inclusive "+2" e "1_0"), traces reais |
+| `test_trace_parser.py` | 20 | Parser: comentários, R/W, erros (inclusive "+2" e "1_0"), BOM, quebras de linha, traces reais |
 | `test_fifo.py` | 6 | FIFO: gabarito + controle de estado |
 | `test_lru.py` | 6 | LRU: gabarito + controle de estado |
 | `test_opt.py` | 4 | Ótimo: gabarito |
@@ -317,7 +339,8 @@ pytest tests/ -k "fifo"
 | `test_integration.py` | 11 | Integração contra as tabelas do PDF + bit M ao recarregar |
 | `test_belady_todos.py` | 14 | Os 7 algoritmos no belady.trace e quais apresentam a anomalia (regressão da tabela 8.1 do documento) |
 | `test_output.py` | 4 | Resumo final e `--verbose` idênticos aos exemplos do PDF |
-| **Total** | **72** | — |
+| `test_visual.py` | 108 | Visualização: mesmos números da CLI (7 algoritmos × 3 traços × 1/3/4/7 frames), traço enviado, entradas inválidas e rotas do servidor |
+| **Total** | **182** | — |
 
 ## Referências
 

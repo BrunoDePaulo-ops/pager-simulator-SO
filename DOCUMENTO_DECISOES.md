@@ -187,13 +187,20 @@ O `Simulator` entrega o trace completo a ele (`set_trace()`) antes de
 começar. Havia duas opções: pré-calcular uma tabela `next_use[i]` para
 todo o trace, ou procurar no trace a partir de `idx+1` quando preciso.
 
-**Decisão:** busca *on-the-fly*. A cada referência (acerto ou falta),
-`OptAlgorithm.on_access()` atualiza o `next_use` de todas as páginas
-residentes, procurando a próxima ocorrência a partir de `idx+1`; em
-seguida delega ao fluxo comum. Custo no pior caso: O(referências ×
-frames × referências). Justificativa: é desprezível para os traços do
-enunciado (e roda em menos de 1 s com 20 000 referências), e o código
-fica mais simples.
+**Decisão:** pré-cálculo. `set_trace()` percorre o trace de trás para
+frente e guarda, para cada posição `i`, a próxima posição em que a mesma
+página aparece (ou `None`). O `next_use` de uma página só muda quando ela
+é acessada, então `OptAlgorithm.on_access()` delega ao fluxo comum e só
+atualiza a página acessada (acerto ou recém-carregada). Custo total:
+O(referências × frames).
+
+A primeira versão procurava o próximo uso de todas as residentes a cada
+referência, varrendo o resto do trace: O(referências² × frames). Com a
+visualização (seção 10), que simula a cada edição, um traço grande de
+páginas que não se repetem travava a página por minutos; com o
+pré-cálculo, 200 000 páginas distintas levam cerca de 1,5 s. As duas
+versões dão resultados idênticos (conferido em 400 traços aleatórios e
+nos gabaritos).
 
 ### 6.2 Reset do bit R no NRU
 
@@ -308,18 +315,74 @@ O experimento confirma a teoria: FIFO, Clock e MFU apresentaram a anomalia de Be
 
 ---
 
-## 10. Limitações e Trabalhos Futuros
+## 10. Visualização Passo a Passo (Bônus)
+
+`python3 visual.py` sobe um servidor local e abre uma página no navegador.
+
+**Arquitetura.** A página não reimplementa nenhum algoritmo. Ela envia
+algoritmo, frames e traço para o servidor, que roda o mesmo
+`run_simulation()` da CLI e devolve o estado dos frames depois de cada
+referência. Para isso, `run_simulation()` ganhou um parâmetro opcional
+`on_step(passo, referência, resultado, memória)`, chamado após cada
+referência; a CLI não o usa e continua idêntica. Com uma só
+implementação, a visualização nunca diverge do gabarito (o teste
+`tests/test_visual.py` compara as duas para os 7 algoritmos, os 3 traços
+e 1, 3, 4 e 7 frames).
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `visual.py` | Entry point: argumentos, sobe o servidor, abre o navegador |
+| `src/visual/api.py` | Valida a entrada, roda a simulação, monta a resposta (sem HTTP; testável) |
+| `src/visual/server.py` | `http.server` da biblioteca padrão: `GET /`, `GET /api/opcoes`, `GET /api/traco`, `POST /api/simular` |
+| `src/visual/static/index.html` | A página (HTML, CSS e JavaScript puros) |
+
+**Traço enviado pelo usuário.** O arquivo escolhido no navegador vai como
+texto; `src/trace_parser.py` ganhou `parse_trace_text()`, que aplica as
+mesmas regras de `parse_trace()` (que agora só lê o arquivo e delega).
+Erros de formato voltam com o número da linha e aparecem na página.
+
+**Editor de traço.** O traço escolhido (da pasta ou aberto do computador)
+aparece num editor de texto; a página sempre simula o conteúdo do
+editor, então qualquer edição é refeita no servidor enquanto o usuário
+digita (com um pequeno atraso, para não simular a cada tecla). O texto
+original fica guardado para o botão "Restaurar original".
+
+O editor fica numa coluna à direita (fixa na tela ao rolar), para a
+tabela e o texto ficarem visíveis juntos, e pode ser minimizado para
+uma faixa estreita; a escolha fica salva no navegador (`localStorage`).
+Cada referência devolvida pela API traz também o número da linha do
+arquivo (`Reference.line_number`, que o parser já guardava), e a página
+usa isso para marcar no editor a linha da referência atual.
+
+**Frames além das páginas distintas.** Com frames ≥ páginas distintas,
+todas as páginas cabem na memória: só ocorrem as faltas obrigatórias e
+os frames extras ficam vazios, para qualquer algoritmo. A página avisa
+isso, para o resultado constante não parecer erro.
+
+**Segurança.** O servidor escuta só em `127.0.0.1`. Traços da pasta
+`traces/` são escolhidos por nome, conferido contra a lista da pasta; um
+caminho vindo do navegador nunca é aberto. Corpo, tamanho do traço,
+frames e tamanho da resposta têm limite.
+
+**Requisitos do enunciado atendidos.** Estado de todos os frames a cada
+referência; acerto ou falta destacados, com a página que entrou e a que
+saiu (e escrita em disco); avançar, voltar, ir a qualquer passo e
+executar tudo; qualquer algoritmo, número de frames e arquivo `.trace`.
+
+---
+
+## 11. Limitações e Trabalhos Futuros
 
 - O simulador é single-thread e single-run; não há paralelismo entre
   algoritmos (o `scripts/run_all.sh` serializa).
 - O Ótimo consulta o futuro on-the-fly; para traços muito grandes,
   pré-calcular `next_use` seria mais eficiente (não necessário para os
   traços do enunciado).
-- A visualização gráfica (bônus) não foi implementada; o modo `--verbose` supre a necessidade de acompanhamento passo a passo via terminal.
+- A visualização (bônus) limita o número de frames a 1024 e o tamanho da resposta a 2 milhões de células (referências × frames), para a página continuar utilizável; a CLI não tem esses limites.
 
 ---
 
-## 11. Referências
+## 12. Referências
 
 - SILBERSCHATZ, A.; GALVIN, P. B.; GAGNE, G. *Fundamentos de Sistemas
   Operacionais*. 5. ed. 2001. (cadeia de referências oficial)
