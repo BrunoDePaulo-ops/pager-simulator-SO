@@ -15,8 +15,11 @@ Retorno: lista de objetos Reference, cada um com:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+_INT_RE = re.compile(r"-?[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -61,13 +64,17 @@ def parse_trace(path: str | Path) -> list[Reference]:
 
             # --- página ---
             page_token = parts[0]
+            # Só dígitos (com '-' opcional, para a mensagem de página
+            # negativa). int() sozinho aceitaria "+5" e "1_0" (= 10).
             try:
+                if not _INT_RE.fullmatch(page_token):
+                    raise ValueError
                 page_id = int(page_token)
             except ValueError:
                 raise TraceParseError(
                     f"Linha {line_number}: página inválida {page_token!r} "
-                    f"(esperado inteiro)"
-                )
+                    f"(esperado inteiro decimal sem sinal, ex.: 7)"
+                ) from None
             if page_id < 0:
                 raise TraceParseError(
                     f"Linha {line_number}: página negativa {page_id}"

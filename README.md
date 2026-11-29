@@ -64,8 +64,6 @@ O simulador é dividido em **camadas**, cada uma com uma responsabilidade clara:
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**A grande sacada:** 
-
 **A grande sacada:** o `base.py` contém o **fluxo comum** (checar hit, achar frame livre, evictar, contar escrita). Cada algoritmo só responde: *"quem sai?"*. Isso evita **7 cópias** do mesmo código e garante que hit/miss/evicção sejam tratados **identicamente** em todos os algoritmos.
 
 ## Estrutura do projeto
@@ -145,6 +143,8 @@ Uma referência por linha. Cada linha traz o número da página e, opcionalmente
 | `traces/belady.trace` | Anomalia de Belady — 12 acessos, 5 páginas | Demonstrar anomalia |
 | `traces/escritas.trace` | Acessos com R/W — 10 acessos, 5 páginas | Testar bit `M` e escritas |
 
+Para testar com outro traço, basta criar um arquivo no mesmo formato e passá-lo em `--trace`.
+
 ## Resultados obtidos
 
 ### `silberschatz2001.trace` — faltas de página
@@ -183,15 +183,15 @@ As decisões arquiteturais estão documentadas em [`DOCUMENTO_DECISOES.md`](DOCU
 | Decisão | Onde está | Por quê |
 |---|---|---|
 | Fluxo comum (hit/miss/evicção) na classe base | `src/algorithms/base.py` | Evita 7 cópias do mesmo código |
-| Desempate universal (carga mais antiga) | `base.py::_tie_break` | Regra do enunciado, centralizada |
-| Bit `M` persiste ao recarregar | `src/core/page.py` | O enunciado diz "cada evicção de página com M=1 conta uma escrita" |
+| Desempate universal (carga mais antiga) | `base.py::_tie_break` | Regra do enunciado, implementada num único método |
+| Página recarregada volta limpa (`M=0`) e com contador zerado | `base.py::on_access` (cria `Page` nova a cada carga) | Na evicção a página suja foi gravada em disco; ao voltar, a cópia em memória é igual à do disco |
 | Menor frame livre | `memory.py::find_free_frame` | Regra do enunciado |
 | Parser retorna `list[Reference]` | `trace_parser.py` | Carrega `access_type` (essencial para NRU) |
 
 ## Limitações
 
 - **Single-thread:** o simulador roda um algoritmo por vez. Não há paralelismo.
-- **Ótimo on-the-fly:** o `OptAlgorithm` consulta o futuro a cada evicção (custo desprezível para os traces do enunciado, mas não escala para traces gigantes).
+- **Ótimo on-the-fly:** a cada referência, o `OptAlgorithm` procura no trace o próximo uso de cada página residente (custo desprezível para os traces do enunciado, mas quadrático no tamanho do trace; pré-calcular `next_use` resolveria para traces gigantes).
 - **Sem visualização gráfica:** o modo `--verbose` é texto puro. Uma visualização gráfica é um bônus opcional não implementado.
 
 ## Instalação
@@ -207,20 +207,66 @@ As decisões arquiteturais estão documentadas em [`DOCUMENTO_DECISOES.md`](DOCU
 
 ```bash
 # 1. Clonar o repositório
-git clone https://github.com/SEU_USUARIO/pager-simulator-so.git
-cd pager-simulator-so
+git clone https://github.com/BrunoDePaulo-ops/pager-simulator-SO.git
+cd pager-simulator-SO
 
 # 2. Criar e ativar o venv (recomendado)
 python3 -m venv .venv
 source .venv/bin/activate          # Linux/macOS
 # .venv\Scripts\activate           # Windows
 
-# 3. Instalar dependências
+# 3. Instalar dependências (só o pytest, para os testes)
 pip install -r requirements.txt
+```
+
+O simulador em si não tem dependências externas: só a biblioteca padrão do Python.
+
+## Execução
+
+```bash
+python3 pager.py --algo <ALGO> --frames <N> --trace <arquivo> [--verbose]
+```
+
+- `--algo`: `fifo`, `lru`, `opt`, `clock`, `nru`, `lfu` ou `mfu`
+- `--frames`: inteiro ≥ 1
+- `--trace`: caminho de qualquer arquivo `.trace` (nenhum traço está fixo no código)
+- `--verbose`: imprime o estado dos frames a cada referência
+
+No Windows, use `python` (ou `py`) no lugar de `python3`.
+
+Exemplos:
+
+```bash
+python3 pager.py --algo lru --frames 3 --trace traces/silberschatz2001.trace
+python3 pager.py --algo fifo --frames 4 --trace traces/belady.trace --verbose
+python3 pager.py --algo nru --frames 3 --trace traces/escritas.trace
+```
+
+Saída esperada do primeiro exemplo:
+
+```text
+Algoritmo: LRU
+Frames: 3
+Referências: 20
+Faltas de página: 12
+Taxa de faltas: 60.00%
+Evicções: 9
+Escritas em disco: 0
+Conjunto residente final:
+frame_ids:   0   1   2
+page_ids:    1   0   7
+```
+
+### Rodar todos os algoritmos de uma vez
+
+```bash
+bash scripts/run_all.sh          # 7 algoritmos × traços do enunciado
+python3 scripts/validate.py      # compara com o gabarito do PDF
+```
 
 ## Testes
 
-O projeto tem **50 testes** cobrindo parser, algoritmos e integração.
+O projeto tem **72 testes** cobrindo parser, algoritmos, integração e formato da saída. Eles podem ser rodados de qualquer pasta (`tests/conftest.py` ajusta o diretório).
 
 ### Rodar todos os testes
 
@@ -237,7 +283,7 @@ tests/test_fifo.py::test_silberschatz_3_frames PASSED
 ...
 tests/test_trace_parser.py::test_escritas_real PASSED
 
-============================== 50 passed in 0.12s ==============================
+============================== 72 passed in 0.38s ==============================
 ```
 
 ### Rodar testes específicos
@@ -260,7 +306,7 @@ pytest tests/ -k "fifo"
 
 | Arquivo | Testes | O que cobre |
 |---|---|---|
-| `test_trace_parser.py` | 15 | Parser: comentários, R/W, erros, traces reais |
+| `test_trace_parser.py` | 18 | Parser: comentários, R/W, erros (inclusive "+2" e "1_0"), traces reais |
 | `test_fifo.py` | 6 | FIFO: gabarito + controle de estado |
 | `test_lru.py` | 6 | LRU: gabarito + controle de estado |
 | `test_opt.py` | 4 | Ótimo: gabarito |
@@ -268,8 +314,10 @@ pytest tests/ -k "fifo"
 | `test_nru.py` | 3 | NRU: gabarito + escritas.trace |
 | `test_lfu.py` | 2 | LFU: gabarito |
 | `test_mfu.py` | 2 | MFU: gabarito |
-| `test_integration.py` | 10 | Integração contra as tabelas do PDF |
-| **Total** | **50** | — |
+| `test_integration.py` | 11 | Integração contra as tabelas do PDF + bit M ao recarregar |
+| `test_belady_todos.py` | 14 | Os 7 algoritmos no belady.trace e quais apresentam a anomalia (regressão da tabela 8.1 do documento) |
+| `test_output.py` | 4 | Resumo final e `--verbose` idênticos aos exemplos do PDF |
+| **Total** | **72** | — |
 
 ## Referências
 

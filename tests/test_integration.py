@@ -71,3 +71,16 @@ def test_lru_escritas():
     assert result.faults == 9
     assert result.evictions == 6
     assert result.disk_writes == 3
+
+
+# ---------------------------------------------------------------------------
+# Bit M: página suja que sai e volta chega limpa (DOCUMENTO_DECISOES 6.5)
+# ---------------------------------------------------------------------------
+
+def test_pagina_recarregada_volta_limpa(tmp_path):
+    trace = tmp_path / "m.trace"
+    trace.write_text("1 W\n2\n3\n4\n1\n2\n3\n4\n", encoding="utf-8")
+    result = run_simulation(FIFOAlgorithm(), 3, parse_trace(trace))
+    # 1 sai suja no passo 4 (escrita); volta limpa no 5 e sai no 8 sem escrita.
+    assert result.evictions == 5
+    assert result.disk_writes == 1

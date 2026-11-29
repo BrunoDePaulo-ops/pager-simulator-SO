@@ -67,7 +67,7 @@ def run_simulation(
     printer = None
     if verbose:
         from src.output.verbose import VerbosePrinter
-        printer = VerbosePrinter(algo.name, n_frames)
+        printer = VerbosePrinter(algo.name, n_frames, len(references))
 
     for idx, ref in enumerate(references):
         metrics.register_ref()

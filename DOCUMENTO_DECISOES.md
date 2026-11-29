@@ -100,16 +100,16 @@ ela é garantida.
 |---|---|
 | Página nova ocupa o **menor frame livre** | `Memory.find_free_frame()` |
 | Com memória cheia, ocupa o frame da vítima | `Simulator` chama `select_victim()` |
-| **Desempate universal:** remove a residente há mais tempo (carga mais antiga) | `base.py::tie_break()` — aplicado como fallback em `select_victim()` |
-| Evicções = faltas − frames (quando faltas > frames) | `Metrics` calcula por consequência |
-| Escritas em disco só contam evicção de página com M=1 | `Simulator` ao remover: `if victim.M: metrics.disk_writes += 1` |
+| **Desempate universal:** remove a residente há mais tempo (carga mais antiga) | `base.py::_tie_break()` — chamado por cada `select_victim()` com a lista de candidatas empatadas |
+| Evicções = faltas − frames (quando faltas > frames) | `Metrics.register_eviction()` conta cada evicção; como só há evicção com memória cheia, o total resulta igual a faltas − frames |
+| Escritas em disco só contam evicção de página com M=1 | `Metrics.register_eviction()`: `if victim.M: disk_writes += 1` |
 | Páginas modificadas ainda residentes no fim **não** contam | Não há contagem no encerramento |
 | Clock: ponteiro inicia no frame 0 e **só se move em evicções** | `ClockAlgorithm.pointer`; avançado só após escolher vítima |
-| Clock: bit R = 1 ao carregar e a cada acesso | `on_load()` e `on_hit()` do Clock |
-| NRU: R=1 em todo acesso; M=1 em W | `Simulator` antes de chamar o algoritmo |
+| Clock: bit R = 1 ao carregar e a cada acesso | `Page.reset_for_load()` (carga) e `Page.touch()` (acerto), comuns a todos os algoritmos |
+| NRU: R=1 em todo acesso; M=1 em W | `Page.touch()` (acerto) e `Page.reset_for_load()` + `base.on_access()` (carga) |
 | NRU: R de todas as páginas zerado após cada 4 referências | `NRUAlgorithm.on_access()` ao final, se `(idx+1) % 4 == 0` |
 | NRU: classe = 2·R + M; vítima = menor classe | `NRUAlgorithm.select_victim()` |
-| LFU/MFU: contador zera ao remover | `Simulator` ao evictar: `victim.counter = 0` |
+| LFU/MFU: contador zera ao remover | `base.on_access()` cria uma `Page` nova a cada carga, então o contador recomeça (em 1, contando a própria carga) |
 | FIFO: remove residente há mais tempo | `FIFOAlgorithm.select_victim()` (usa `load_time`) |
 | LRU: remove acesso mais antigo | `LRUAlgorithm.select_victim()` (usa `last_access`) |
 | Ótimo: remove cujo próximo acesso está mais distante; nunca-mais = prioridade | `OptAlgorithm.select_victim()` (usa `next_use`; `None` = +∞) |
@@ -123,10 +123,15 @@ ela é garantida.
 A classe abstrata `PageReplacementAlgorithm` (`algorithms/base.py`)
 define a interface:
 
-- `select_victim(frames: list[Frame]) -> Page`
-- `on_load(page, idx)` — hook chamado ao carregar
-- `on_hit(page, idx)` — hook chamado em acerto
-- `on_access(page, access_type, idx)` — hook genérico (usado pelo NRU)
+- `select_victim(frames: list[Frame]) -> Page` — **obrigatório**: a única
+  decisão própria de cada algoritmo
+- `on_access(page_id, access_type, idx, memory) -> AccessResult` — o fluxo
+  comum (Template Method, seção 5.2), chamado pelo `Simulator` a cada
+  referência. NRU e Ótimo o estendem com `super().on_access(...)`: o NRU
+  para zerar os bits R a cada 4 referências, o Ótimo para atualizar
+  `next_use` antes da decisão
+- `on_load(page, idx)`, `on_hit(page, idx)`, `on_evict(victim, idx)` —
+  hooks opcionais, vazios por padrão
 
 As 7 implementações concretas herdam dela. O `Simulator` recebe a
 instância por injeção e nunca referencia classes concretas.
@@ -142,15 +147,16 @@ permite testar cada algoritmo isoladamente contra o trace do PDF.
                  → miss? → frame livre? carrega
                                     → senão: select_victim → evicta → carrega
 
-E aplica o **desempate por carga mais antiga** como fallback comum
-quando `select_victim()` retorna mais de uma candidata empatada.
+E oferece o **desempate por carga mais antiga** num único método,
+`_tie_break(candidatas)`: cada `select_victim()` filtra as páginas
+empatadas no seu critério principal e chama `_tie_break` com elas.
 
 **Motivo:** o desempate do enunciado vale para *todos* os algoritmos.
-Centralizá-lo evita 7 cópias do mesmo `if` e garante consistência.
+Implementá-lo uma vez só evita 7 cópias da mesma regra e garante consistência.
 
 ### 5.3 Factory — criação do algoritmo
 
-`src/cli.py` (ou `algorithms/__init__.py`) expõe:
+`src/cli.py` expõe:
 
     ALGORITHMS = {
         "fifo": FIFOAlgorithm,
@@ -176,14 +182,18 @@ têm comportamento próprio; o comportamento fica no algoritmo.
 
 ### 6.1 Ótimo precisa do futuro
 
-O `OptAlgorithm` recebe, além dos frames, o trace completo e o índice
-atual, para calcular `next_use` de cada página residente. O `Simulator`
-pré-calcula, antes de iniciar, uma lista `next_use[i]` para cada
-referência — ou o algoritmo consulta o trace a partir de `idx+1` a cada
-evicção (mais simples, custo desprezível para os traços do enunciado).
+O `OptAlgorithm` precisa saber o próximo uso de cada página residente.
+O `Simulator` entrega o trace completo a ele (`set_trace()`) antes de
+começar. Havia duas opções: pré-calcular uma tabela `next_use[i]` para
+todo o trace, ou procurar no trace a partir de `idx+1` quando preciso.
 
-**Decisão:** cálculo *on-the-fly* a partir de `idx+1`. Justificativa:
-traços pequenos; simplicidade > micro-otimização.
+**Decisão:** busca *on-the-fly*. A cada referência (acerto ou falta),
+`OptAlgorithm.on_access()` atualiza o `next_use` de todas as páginas
+residentes, procurando a próxima ocorrência a partir de `idx+1`; em
+seguida delega ao fluxo comum. Custo no pior caso: O(referências ×
+frames × referências). Justificativa: é desprezível para os traços do
+enunciado (e roda em menos de 1 s com 20 000 referências), e o código
+fica mais simples.
 
 ### 6.2 Reset do bit R no NRU
 
@@ -203,12 +213,20 @@ frame e o ponteiro avança uma posição"*.
 ### 6.4 Desempate por carga mais antiga — inclusive no Ótimo
 
 Mesmo no Ótimo, se duas páginas nunca mais forem acessadas (`next_use
-= None`), o desempate por `load_time` decide. O `base.py` garante isso
-sem que cada algoritmo precise repetir a lógica.
+= None`), o desempate por `load_time` decide, via `_tie_break` do `base.py`.
 
-### 6.5 Persistência do bit M ao recarregar
+### 6.5 Página recarregada volta limpa (M = 0)
 
-Quando uma página suja (M=1) é evictada e depois recarregada, M permanece 1. O enunciado diz "cada evicção de página com M=1 conta uma escrita" — a página continua suja até ser evictada de novo.
+Quando uma página suja (M=1) é evictada, ela é gravada em disco (conta
+uma escrita). Se depois for recarregada, a cópia em memória é idêntica à
+do disco, então ela volta **limpa** (M=0) e só fica suja de novo se
+receber um acesso `W`. No código, isso acontece porque `base.on_access()`
+cria um objeto `Page` novo a cada carga. Pelo mesmo motivo, o contador
+de LFU/MFU recomeça a cada carga, como pede o enunciado.
+
+Exemplo (FIFO, 3 frames, traço `1 W, 2, 3, 4, 1, 2, 3, 4`): a página 1 é
+removida suja no passo 4 (1 escrita), volta limpa no passo 5 e sai de
+novo no passo 8 sem gerar escrita. Total: 1 escrita em disco.
 
 ---
 
@@ -271,11 +289,12 @@ A anomalia de Belady é uma característica de algoritmos que **não são de pil
 - **FIFO não é um algoritmo de pilha.** A ordem de evicção depende apenas do tempo de carga. Com 4 frames, o FIFO pode manter uma página "ruim" (que não será mais usada) por mais tempo, enquanto expulsa uma página "boa" (que seria usada em breve). Isso piora o desempenho com mais memória.
 - **Clock também não é de pilha.** Como o ponteiro avança independentemente da localidade de referência, a adição de um frame pode alterar a sincronização do ponteiro de forma a reter páginas inúteis.
 - **MFU (Most Frequently Used)** também apresentou a anomalia no trace. Como ele remove a página mais acessada, a dinâmica com 4 frames pode fazer com que uma página com contador alto "proteja" páginas inúteis, piorando o resultado.
-- **LRU, Ótimo, NRU e LFU são algoritmos de pilha** (ou aproximações que se comportam como tal neste trace) e, portanto, são **imunes** à anomalia: adicionar um frame nunca aumenta o número de faltas.
+- **LRU e Ótimo são algoritmos de pilha** e, portanto, **imunes** à anomalia em qualquer traço: a prioridade de cada página (último acesso, no LRU; próximo acesso, no Ótimo) não depende do número de frames, então o conjunto residente com N frames está sempre contido no conjunto com N+1.
+- **NRU e LFU não apresentaram a anomalia neste traço, mas não são algoritmos de pilha.** No NRU, a classe depende dos bits R, que só valem 1 para páginas residentes; no LFU, o contador zera quando a página sai. Nos dois casos a prioridade de uma página depende de quantos frames existem, então a propriedade de inclusão não é garantida, e outro traço pode exibir a anomalia.
 
 ### 8.3 Conclusão
 
-O experimento confirma a teoria: o FIFO (e outras políticas não baseadas em pilha, como Clock e MFU) podem sofrer a anomalia de Belady, enquanto o LRU e o Ótimo são imunes por construção. Isso demonstra a importância de escolher algoritmos cientes da localidade de referência em sistemas reais.
+O experimento confirma a teoria: FIFO, Clock e MFU apresentaram a anomalia de Belady neste traço. LRU e Ótimo são imunes por construção. NRU e LFU não a apresentaram aqui, mas, por não serem algoritmos de pilha, não têm essa garantia. Isso mostra a importância de escolher algoritmos cientes da localidade de referência em sistemas reais.
 
 ## 9. Métricas Calculadas
 

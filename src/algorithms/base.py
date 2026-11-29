@@ -11,7 +11,7 @@ Também concentra o DESEMPATE UNIVERSAL exigido pelo enunciado:
      residente há mais tempo (carga mais antiga)."
 
 O simulador (src/core/simulator.py) chama apenas:
-    algo.on_access(page, access_type, idx, frames, memory) -> Result
+    algo.on_access(page_id, access_type, idx, memory) -> AccessResult
 e não conhece nenhuma classe concreta.
 """
 from __future__ import annotations
@@ -69,8 +69,9 @@ class PageReplacementAlgorithm(ABC):
         Contrato:
           - Só é chamado quando TODOS os frames estão ocupados.
           - Deve retornar uma Page que esteja em algum frame.
-          - Em caso de empate, NÃO precisa decidir: o chamador
-            (on_access) aplica o desempate universal por load_time.
+          - Em caso de empate no critério principal, a subclasse filtra
+            as candidatas empatadas e devolve self._tie_break(candidatas),
+            que aplica o desempate universal (menor load_time).
         """
         ...
 
@@ -88,8 +89,9 @@ class PageReplacementAlgorithm(ABC):
         # Por padrão, Page.touch() já foi chamado pelo chamador.
 
     def on_evict(self, victim: Page, idx: int) -> None:
-        """Chamado após a vítima ser removida (antes de o frame ser reusado)."""
-        # Algoritmos que mantêm contadores (LFU/MFU) zeram aqui.
+        """Chamado logo antes de a vítima sair do frame."""
+        # Nenhum algoritmo do enunciado precisa deste hook: bits e contador
+        # já recomeçam porque cada carga cria uma Page nova (ver on_access).
 
     # ------------------------------------------------------------------
     # Template Method — o fluxo comum
@@ -126,6 +128,9 @@ class PageReplacementAlgorithm(ABC):
             )
 
         # ---- 2) miss: frame livre? ----
+        # Toda carga cria uma Page NOVA. Por isso uma página que volta à
+        # memória chega limpa (M=0, a cópia do disco está atualizada) e com
+        # contador LFU/MFU recomeçando, como pede o enunciado.
         free = memory.find_free_frame()
         if free is not None:
             page = Page(id=page_id)
@@ -143,7 +148,6 @@ class PageReplacementAlgorithm(ABC):
 
         # ---- 3) miss com memória cheia: evicção ----
         victim = self.select_victim(memory.frames)
-        victim = self._apply_tie_break(victim, memory.frames)
         victim_frame = self._frame_of(victim, memory.frames)
 
         wrote = victim.M
@@ -167,23 +171,6 @@ class PageReplacementAlgorithm(ABC):
     # ------------------------------------------------------------------
     # Desempate universal + utilitários
     # ------------------------------------------------------------------
-
-    def _apply_tie_break(self, victim: Page, frames: list[Frame]) -> Page:
-        """
-        Se houver mais de uma página candidata empatada na 'mesma posição'
-        de vítima, escolhe a de menor load_time (residente há mais tempo).
-
-        Como select_victim() devolve UMA Page, aqui só faz sentido se a
-        subclasse expuser um critério de empate. Este método é o ponto
-        central para o desempate EXIGIDO pelo enunciado.
-
-        Implementação pragmática: subclasses que quiserem empate explícito
-        chamam `self._tie_break(pages, frames)` com a lista completa.
-        Para os algoritmos do enunciado (FIFO, LRU, Ótimo, Clock, NRU,
-        LFU, MFU), o critério principal já é determinístico e o load_time
-        entra como fallback em `_tie_break`.
-        """
-        return victim
 
     def _tie_break(self, candidates: list[Page]) -> Page:
         """

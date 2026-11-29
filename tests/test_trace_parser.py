@@ -118,6 +118,14 @@ def test_pagina_negativa(tmp_path):
         parse_trace(p)
 
 
+@pytest.mark.parametrize("token", ["+2", "1_0", "1.5"])
+def test_pagina_formato_nao_decimal(tmp_path, token):
+    # int() do Python aceitaria "+2" e "1_0"; o formato do trace não.
+    p = _write(tmp_path, token + "\n")
+    with pytest.raises(TraceParseError, match="Linha 1"):
+        parse_trace(p)
+
+
 def test_tipo_acesso_invalido(tmp_path):
     p = _write(tmp_path, "1 X\n")
     with pytest.raises(TraceParseError, match="tipo de acesso inválido"):
